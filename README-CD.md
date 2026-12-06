@@ -16,13 +16,13 @@ This file documents the automated Continuous Deployment setup for the containeri
 
 ```mermaid
 flowchart TD
-    A[Developer WSL2 Terminal] -->|git push tag v1.2.0| B[GitHub Repository: WSU-kduncan/ceg3120-cicd-blair151-f26]
-    B -->|Triggers v* tag workflow| C[GitHub Actions: docker-publish.yml]
-    C -->|docker push :latest & SemVer tags| D[(Docker Hub: blairdan007/cicd-site)]
-    C -->|POST workflow_run.completed + X-Hub-Signature-256| E[AWS EC2 32.198.129.248:9000 - webhook.service]
-    E -->|Validates HMAC & JSON rules| F[/home/ubuntu/deployment/refresh.sh]
-    F -->|docker pull :latest| D
-    F -->|Stops old container & starts new container on port 80| G[Live Apache Web Server: http://32.198.129.248:80/]
+    A["Developer WSL2 Terminal"] -->|"git push tag v1.2.0"| B["GitHub Repository: WSU-kduncan/ceg3120-cicd-blair151-f26"]
+    B -->|"Triggers v* tag workflow"| C["GitHub Actions: docker-publish.yml"]
+    C -->|"docker push :latest & SemVer tags"| D[("Docker Hub: blairdan007/cicd-site")]
+    C -->|"POST workflow_run.completed + X-Hub-Signature-256"| E["AWS EC2 32.198.129.248:9000 - webhook.service"]
+    E -->|"Validates HMAC & JSON rules"| F["/home/ubuntu/deployment/refresh.sh"]
+    F -->|"docker pull :latest"| D
+    F -->|"Stops old container & starts new container on port 80"| G["Live Apache Web Server: http://32.198.129.248:80/"]
 ```
 
 ## Part 1: EC2 Host and Docker Container Setup
