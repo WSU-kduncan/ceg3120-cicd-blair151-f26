@@ -1,0 +1,136 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Project 7 CD - EC2 Instance (t3.micro, Ubuntu 24.04), Security Group (SSH, HTTP, Webhook), and Elastic IP'
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Default: BLAIR-key
+    Description: Existing EC2 KeyPair for SSH access
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-080828312b215c4a6
+    Description: Default VPC ID
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Default: subnet-07f7dcb12c448f22e
+    Description: Public Subnet ID in the default VPC
+  HomeIP:
+    Type: String
+    Default: 46.110.2.79/32
+    Description: Home IPv4 CIDR for SSH and Webhook testing
+
+Resources:
+  Project7SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: ceg3120-cd-sg
+      GroupDescription: Inbound rules for Project 7 CD (SSH, HTTP, and GitHub Webhooks)
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref HomeIP
+          Description: SSH from Home IP
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 130.108.0.0/16
+          Description: SSH from Wright State University
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: Public HTTP web traffic
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: !Ref HomeIP
+          Description: Webhook negative test from Home IP
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: 9.234.106.48/28
+          Description: GitHub Webhooks CIDR 1
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: 9.234.98.160/28
+          Description: GitHub Webhooks CIDR 2
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: 9.234.98.176/28
+          Description: GitHub Webhooks CIDR 3
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: 192.30.252.0/22
+          Description: GitHub Webhooks CIDR 4
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: 185.199.108.0/22
+          Description: GitHub Webhooks CIDR 5
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: 140.82.112.0/20
+          Description: GitHub Webhooks CIDR 6
+        - IpProtocol: tcp
+          FromPort: 9000
+          ToPort: 9000
+          CidrIp: 143.55.64.0/20
+          Description: GitHub Webhooks CIDR 7
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Allow all outbound traffic
+      Tags:
+        - Key: Name
+          Value: ceg3120-cd-sg
+
+  Project7Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: ami-02fffd5f990bcc920
+      InstanceType: t3.micro
+      KeyName: !Ref KeyName
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: true
+          DeviceIndex: '0'
+          GroupSet:
+            - !Ref Project7SecurityGroup
+          SubnetId: !Ref SubnetId
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 30
+            VolumeType: gp3
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: ceg3120-cd-server
+
+  Project7ElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Project7Instance
+      Tags:
+        - Key: Name
+          Value: ceg3120-cd-eip
+
+Outputs:
+  InstanceId:
+    Description: EC2 Instance ID
+    Value: !Ref Project7Instance
+  ElasticIP:
+    Description: Associated Elastic IP Address
+    Value: !Ref Project7ElasticIP
+  WebURL:
+    Description: Live Site URL
+    Value: !Sub 'http://${Project7ElasticIP}'
+  WebhookPayloadURL:
+    Description: GitHub Webhook Payload URL
+    Value: !Sub 'http://${Project7ElasticIP}:9000/hooks/deploy-cicd-site'
