@@ -47,8 +47,8 @@ docker stop local-site && docker rm local-site
 
 This proves that the container builds and runs successfully, with `docker ps` confirming active container execution and the browser displaying the web pages with all CSS styling correctly applied.
 
-![Running Index Page](images/running-index-dot-html-locally-from-container.png)
-![Running Webpage 2](images/running-webpage_2-dot-html-locally-from-container.png)
+![Running Index Page](project-6/images/running-index-dot-html-locally-from-container.png)
+![Running Webpage 2](project-6/images/running-webpage_2-dot-html-locally-from-container.png)
 
 ## Part 2 - GitHub Actions and DockerHub
 
@@ -74,7 +74,7 @@ To allow GitHub Actions to securely authenticate and push container images to Do
 
 This proves that the repository secrets `DOCKER_USERNAME` and `DOCKER_TOKEN` are securely configured in GitHub Actions without displaying sensitive values.
 
-![Repository Secrets](images/repository_secrets.png)
+![Repository Secrets](project-6/images/repository_secrets.png)
 
 ### Workflow Triggers & Steps
 
@@ -104,17 +104,17 @@ The CI pipeline workflow triggers automatically on pushes to the `main` branch a
 
 * **Main Trigger Validation**: This proves that pushing a commit directly to `main` successfully spawns a workflow run with the commit SHA clearly visible.
 
-  ![Main Trigger](images/main_trigger.png)
+  ![Main Trigger](project-6/images/main_trigger.png)
 
 * **Branch Negative Test**: This proves that pushing a commit to a branch other than `main` (`feature/test-branch`) records the commit successfully while ensuring no automated workflow run is triggered.
 
-  ![Branch Negative Test Part 1](images/branch_negative_test_part_1.png)
-  ![Branch Negative Test Part 2](images/branch_negative_test_part_2.png)
-  ![Branch Negative Test Part 3](images/branch_negative_test_part_3.png)
+  ![Branch Negative Test Part 1](project-6/images/branch_negative_test_part_1.png)
+  ![Branch Negative Test Part 2](project-6/images/branch_negative_test_part_2.png)
+  ![Branch Negative Test Part 3](project-6/images/branch_negative_test_part_3.png)
 
 * **Image Change Verification**: This proves that updating visible site text, pushing to `main`, pulling `latest`, and running the container locally reflects the changes correctly in a browser.
 
-  ![Change to Image](images/change_to_image.png)
+  ![Change to Image](project-6/images/change_to_image.png)
 
 * **Docker Hub Repository Link**: [Docker Hub Repository - cicd-site](https://hub.docker.com/r/blairdan007/cicd-site)
 
@@ -151,27 +151,27 @@ When tags matching `v*.*.*` are pushed, the workflow dynamically generates tags 
 
 * **Tag Trigger Verification**: This proves that `git tag -l` lists local tags correctly and that pushing a tag successfully triggers a GitHub Actions workflow with the tag designated as its event.
 
-  ![Tag Trigger](images/tag_trigger.png)
-  ![Tag Trigger Part 2](images/tag_trigger_part_2.png)
+  ![Tag Trigger](project-6/images/tag_trigger.png)
+  ![Tag Trigger Part 2](project-6/images/tag_trigger_part_2.png)
 
 * **Tag Negative Test**: This proves that pushing a standard commit without a version tag registers on GitHub without triggering any tag-based workflow execution.
 
-  ![Tag Negative Test](images/tag_negative_test.png)
-  ![Tag Negative Test Part 2](images/tag_negative_test_part_2.png)
-  ![Tag Negative Test Part 3](images/tag_negative_test_part_3.png)
+  ![Tag Negative Test](project-6/images/tag_negative_test.png)
+  ![Tag Negative Test Part 2](project-6/images/tag_negative_test_part_2.png)
+  ![Tag Negative Test Part 3](project-6/images/tag_negative_test_part_3.png)
 
 * **Tag Set on Docker Hub**: This proves that the Docker Hub repository successfully displays `latest`, major (`1`), and major.minor (`1.0`) tags.
 
-  ![Tag Set](images/tag_set.png)
+  ![Tag Set](project-6/images/tag_set.png)
 
 * **Two Releases & Digest Verification**: This proves that after completing two successive releases (`v1.0.0` and `v1.1.0`), the `1` and `latest` tags successfully migrated to the new image digest while `1.0` remained pinned to the older digest.
 
-  ![Two Releases](images/two_releases.png)
+  ![Two Releases](project-6/images/two_releases.png)
 
 * **Rollback Verification**: This proves that running containers from distinct major.minor tags (`:1.0` and `:1.1`) concurrently allows each version to serve its respective versioned site output in the browser.
 
-  ![Rollback Part 1](images/rollback_part_1.png)
-  ![Rollback Part 2](images/rollback_part_2.png)
+  ![Rollback Part 1](project-6/images/rollback_part_1.png)
+  ![Rollback Part 2](project-6/images/rollback_part_2.png)
 
 ## Part 4 - Project Description & Diagram
 
