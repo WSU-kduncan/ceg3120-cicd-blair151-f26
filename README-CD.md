@@ -1,6 +1,6 @@
 # Continuous Deployment (CD) Pipeline - CEG-3120 Project 7
 
-This file documents the automated Continuous Deployment setup for the containerized Apache web server (`blairdan007/cicd-site`). Extending the Continuous Integration workflow from Project 6 ([`project-6/README-CI.md`](README-CI.md)), this deployment setup runs on an AWS EC2 Ubuntu instance provisioned via CloudFormation. It listens for signed GitHub `workflow_run` webhook events and automatically updates the live container whenever a new image finishes building.
+This file documents the automated Continuous Deployment setup for the containerized Apache web server (`blairdan007/cicd-site`). Extending the Continuous Integration workflow from Project 6 ([`README-CI.md`](README-CI.md)), this deployment setup runs on an AWS EC2 Ubuntu instance provisioned via CloudFormation. It listens for signed GitHub `workflow_run` webhook events and automatically updates the live container whenever a new image finishes building.
 
 ## End-to-End CI/CD Architecture
 
