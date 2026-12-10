@@ -232,6 +232,182 @@ To test the full pipeline from a code commit to the live web page:
 ![End-to-End Continuous Deployment Verification](deployment/images/10-end-to-end.png)
 *Figure 10: End-to-end verification showing the v1.2.0 tag push, the new Container ID (96209b75b740) in docker ps, and the updated live site.*
 
+
+# Extended Explanation of Webhooks and refresh.sh
+
+## Webhook Configuration (`hooks.json`) and Deployment Script (`refresh.sh`)
+
+### GitHub Webhook Settings and Payload Delivery
+
+On the EC2 instance, `webhook.service` runs `adnanh/webhook` on port `9000` using `-hooks /home/ubuntu/deployment/hooks.json -verbose`. For GitHub's webhook servers to reach `[http://32.198.129.248:9000/hooks/deploy-cicd-site](http://32.198.129.248:9000/hooks/deploy-cicd-site)`, the EC2 Security Group allows inbound TCP traffic on port `9000` in addition to port `80` for the web server. Because `webhook` loads `hooks.json` at startup without `-hotreload`, any changes to the hook config require running `sudo systemctl restart webhook`.
+
+Two settings in the GitHub repository (**Settings -> Webhooks**) control what arrives when a delivery fires:
+
+- **Secret:** GitHub hashes the raw JSON payload with this shared secret using HMAC-SHA256 and attaches it to the `X-Hub-Signature-256` header (`sha256=<digest>`). It also includes a legacy SHA-1 `X-Hub-Signature` header on every request, which `hooks.json` doesn't use.
+- **Event trigger (`Workflow runs` instead of `Just the push event`):** If the webhook triggered on a raw `push` event, EC2 would pull `:latest` from Docker Hub immediately—before GitHub Actions finished building and pushing the new image. Subscribing to `Workflow runs` sets `X-Github-Event: workflow_run` and sends a JSON payload with a top-level `"action"` key and a nested `"workflow_run"` object as the job progresses. (If a `push` event hits this endpoint, `hooks.json` rejects it with `parameter node not found: action` because `push` payloads don't have an `"action"` field.)
+
+GitHub sends these HTTP headers on every `workflow_run` delivery (unique delivery IDs and signature digests redacted):
+
+```http
+Request URL: http://32.198.129.248:9000/hooks/deploy-cicd-site
+Request method: POST
+Accept: */*
+Content-Type: application/json
+User-Agent: GitHub-Hookshot/<version>
+X-Github-Event: workflow_run
+X-Hub-Signature: sha1=<hmac-sha1-digest>
+X-Hub-Signature-256: sha256=<hmac-sha256-digest>
+```
+
+When I push a `v*` tag like `v1.3.0`, `.github/workflows/docker-publish.yml` builds the Docker image and pushes both the SemVer tags (`1.3.0`, `1.3`, `1`) and `:latest` to Docker Hub. While that workflow runs, GitHub sends three separate `workflow_run` deliveries to EC2:
+
+1. Workflow queued (`action: "requested"`):
+```json
+{
+  "action": "requested",
+  "workflow_run": {
+    "name": "CI/CD Build and Push to Docker Hub",
+    "head_branch": "v1.3.0",
+    "path": ".github/workflows/docker-publish.yml",
+    "event": "push",
+    "status": "queued",
+    "conclusion": null
+  }
+}
+```
+
+2. Runner started (`action: "in_progress"`):
+```json
+{
+  "action": "in_progress",
+  "workflow_run": {
+    "name": "CI/CD Build and Push to Docker Hub",
+    "head_branch": "v1.3.0",
+    "path": ".github/workflows/docker-publish.yml",
+    "event": "push",
+    "status": "in_progress",
+    "conclusion": null
+  }
+}
+```
+
+3. Workflow finished (`action: "completed"`):
+```json
+{
+  "action": "completed",
+  "workflow_run": {
+    "name": "CI/CD Build and Push to Docker Hub",
+    "head_branch": "v1.3.0",
+    "path": ".github/workflows/docker-publish.yml",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success"
+  }
+}
+```
+
+`"workflow_run.event"` shows `"push"` because pushing the `v1.3.0` tag is what started the GitHub Actions workflow, while the outer webhook header (`X-Github-Event`) is `workflow_run`.
+
+### Trigger Rules and Routing in `hooks.json`
+
+The live `hooks.json` file containing the real webhook secret stays only on the EC2 instance and is never committed to Git. Here is its structure with a placeholder for the secret:
+
+```json
+[
+  {
+    "id": "deploy-cicd-site",
+    "execute-command": "/home/ubuntu/deployment/refresh.sh",
+    "command-working-directory": "/home/ubuntu/deployment",
+    "response-message": "Deployment triggered successfully.",
+    "trigger-rule": {
+      "and": [
+        {
+          "match": {
+            "type": "payload-hmac-sha256",
+            "secret": "<GITHUB_WEBHOOK_SECRET>",
+            "parameter": {
+              "source": "header",
+              "name": "X-Hub-Signature-256"
+            }
+          }
+        },
+        {
+          "match": {
+            "type": "value",
+            "value": "completed",
+            "parameter": {
+              "source": "payload",
+              "name": "action"
+            }
+          }
+        },
+        {
+          "match": {
+            "type": "value",
+            "value": "success",
+            "parameter": {
+              "source": "payload",
+              "name": "workflow_run.conclusion"
+            }
+          }
+        }
+      ]
+    }
+  }
+]
+```
+
+The top-level fields handle URL routing, script execution, and the HTTP response sent back to GitHub. `"id": "deploy-cicd-site"` binds the listener path to `[http://32.198.129.248:9000/hooks/deploy-cicd-site](http://32.198.129.248:9000/hooks/deploy-cicd-site)` (requests to any other `/hooks/` path return `404`). Once all trigger rules pass, `webhook` runs `/home/ubuntu/deployment/refresh.sh` inside `/home/ubuntu/deployment`. Since `webhook.service` runs as the `ubuntu` user—which belongs to the `docker` group—the script can run Docker commands directly without `sudo`. When a deployment runs, `webhook` sends `"Deployment triggered successfully."` in the HTTP `200` response body so it shows up under **Recent Deliveries -> Response** in GitHub. If a rule fails, it still returns HTTP `200` with `"Hook rules were not satisfied."` so GitHub does not treat ignored `requested` or `in_progress` deliveries as failed deliveries and keep retrying them.
+
+Because all three checks sit inside an `"and"` block, every incoming delivery must pass all three before `refresh.sh` runs:
+
+1. **HMAC-SHA256 signature (`payload-hmac-sha256`):** Reads `X-Hub-Signature-256` from the HTTP headers (`"source": "header"`), strips the `sha256=` prefix, and compares it against an HMAC-SHA256 hash of the raw JSON body computed with the local secret in `hooks.json`. GitHub signs every delivery, whereas an unsigned `curl` request fails immediately (`parameter node not found: X-Hub-Signature-256` in `journalctl -u webhook -f`) before the payload is ever parsed.
+2. **Workflow state (`action == "completed"`):** Checks the top-level `"action"` key (`"source": "payload"`) so EC2 ignores the `requested` and `in_progress` deliveries while Docker is still building on the GitHub Actions runner.
+3. **Build outcome (`workflow_run.conclusion == "success"`):** Uses dot-notation to read `"conclusion"` inside the nested `"workflow_run"` object. GitHub leaves `"conclusion"` as `null` until the run finishes, then sets it to `"success"`, `"failure"`, or `"cancelled"`. Requiring `"success"` keeps a broken build from replacing the running site on EC2.
+
+| Delivery Order | `payload.action` | `workflow_run.status` | `workflow_run.conclusion` | Signature Check | Action Check | Conclusion Check | Result on EC2 (`refresh.sh`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1. Workflow queued | `"requested"` | `"queued"` | `null` | Pass | Fail | Skipped | Ignored (`Hook rules were not satisfied.`) |
+| 2. Runner started | `"in_progress"` | `"in_progress"` | `null` | Pass | Fail | Skipped | Ignored (`Hook rules were not satisfied.`) |
+| 3. Build passed | `"completed"` | `"completed"` | `"success"` | Pass | Pass | Pass | Executed (`Deployment triggered successfully.`) |
+| 3b. Build failed | `"completed"` | `"completed"` | `"failure"` | Pass | Pass | Fail | Ignored (`Hook rules were not satisfied.`) |
+
+### Container Refresh Script (`refresh.sh`)
+
+The script is marked executable (`chmod +x /home/ubuntu/deployment/refresh.sh`) so `webhook` has permission to run it. Because `.github/workflows/docker-publish.yml` updates `:latest` on every release and `blairdan007/cicd-site` is a public Docker Hub repository, `refresh.sh` can pull `blairdan007/cicd-site:latest` directly without storing Docker Hub credentials or running `docker login` on EC2:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+IMAGE="blairdan007/cicd-site:latest"
+CONTAINER_NAME="cicd-site"
+
+# Pull the new image built by GitHub Actions
+echo "Pulling latest image: ${IMAGE}..."
+docker pull "${IMAGE}"
+
+# Stop and remove the old container (ignore errors if nothing is running yet)
+echo "Stopping and removing old container: ${CONTAINER_NAME}..."
+docker stop "${CONTAINER_NAME}" 2>/dev/null || true
+docker rm "${CONTAINER_NAME}" 2>/dev/null || true
+
+# Start the new container on port 80 and set it to auto-restart
+echo "Starting updated container..."
+docker run -d \
+  --name "${CONTAINER_NAME}" \
+  --restart always \
+  -p 80:80 \
+  "${IMAGE}"
+```
+
+A few safeguards keep container updates from taking the site offline:
+- `set -euo pipefail` exits immediately if any command fails, so a failed `docker pull` won't stop and delete the running container without a replacement ready.
+- Adding `|| true` to `docker stop` and `docker rm` keeps the script from erroring out on a fresh server where `cicd-site` isn't running yet.
+- Starting the container with `--restart always` tells Docker to bring the site back up automatically after a crash or an EC2 reboot. All `echo` lines and Docker pull output are captured by `systemd` and show up in `journalctl -u webhook -f`.
+
+------------------------------
+
 ## References and Resources
 
 * **adnanh/webhook Repository and Hook Rules Documentation:** [https://github.com/adnanh/webhook](https://github.com/adnanh/webhook)
